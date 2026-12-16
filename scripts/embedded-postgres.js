@@ -5,7 +5,7 @@
  * Usage:
  *   npm run db:embedded
  *
- * The server listens on localhost:5433 with user/password postgres/postgres and
+ * The server listens on localhost:5432 with user/password postgres/postgres and
  * creates the "farmer_merchant" database on first run. Press Ctrl+C to stop.
  */
 const path = require('path');
@@ -22,7 +22,7 @@ async function main() {
     databaseDir: dataDir,
     user: 'postgres',
     password: 'postgres',
-    port: 5433,
+    port: 5432,
     persistent: true,
     authMethod: 'scram-sha-256',
     initdbFlags: ['--encoding=UTF8', '--locale=C'],
@@ -49,7 +49,7 @@ async function main() {
     }
   }
 
-  console.log('Embedded PostgreSQL is running on postgresql://postgres:postgres@localhost:5433/farmer_merchant');
+  console.log('Embedded PostgreSQL is running on postgresql://postgres:postgres@localhost:5432/farmer_merchant');
   console.log('Keep this terminal open. Press Ctrl+C to stop the database.');
 
   let stopping = false;
