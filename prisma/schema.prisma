@@ -1,0 +1,773 @@
+// Mandi Management System - Prisma schema (PostgreSQL)
+// All monetary and weight values use Decimal (never floating point).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  SUPER_ADMIN
+  MERCHANT
+  ACCOUNTANT
+  WEIGHMENT_OPERATOR
+  STAFF
+}
+
+enum Status {
+  ACTIVE
+  INACTIVE
+}
+
+enum PaymentStatus {
+  PAID
+  PARTIALLY_PAID
+  PENDING
+  CANCELLED
+}
+
+enum TransactionStatus {
+  DRAFT
+  CONFIRMED
+  CANCELLED
+}
+
+enum PaymentDirection {
+  FARMER_PAYMENT
+  CUSTOMER_RECEIPT
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  BANK_TRANSFER
+  NEFT_RTGS
+  CHEQUE
+  OTHER
+}
+
+enum WeightUnit {
+  KG
+  QTL
+  TON
+  BAG
+  PIECE
+}
+
+enum DeductionType {
+  MANDI_FEE
+  COMMISSION
+  LABOUR
+  WEIGHMENT
+  TRANSPORTATION
+  CLEANING
+  OTHER
+}
+
+enum CalculationType {
+  PERCENTAGE
+  FIXED
+  PER_QUINTAL
+  PER_BAG
+}
+
+enum TransactionType {
+  PURCHASE
+  SALE
+}
+
+enum LedgerEntryType {
+  OPENING
+  PURCHASE
+  PAYMENT
+  SALE
+  RECEIPT
+  ADJUSTMENT
+  REVERSAL
+}
+
+enum InventoryMovementType {
+  OPENING
+  PURCHASE
+  SALE
+  RETURN
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+}
+
+enum NotificationType {
+  PAYMENT_PENDING
+  PAYMENT_OVERDUE
+  PURCHASE
+  SALES
+  STOCK_LOW
+  REPORT
+  TRANSACTION
+}
+
+model Business {
+  id                    String   @id @default(cuid())
+  name                  String
+  merchantName          String
+  mandiName             String?
+  logoUrl               String?
+  address               String?
+  mobile                String?
+  gstNumber             String?
+  panNumber             String?
+  financialYear         String   @default("2026-27")
+  currency              String   @default("INR")
+  defaultLanguage       String   @default("en")
+  defaultWeightUnit     WeightUnit @default(QTL)
+  defaultCommissionRate Decimal  @default(0) @db.Decimal(8, 2)
+  defaultMandiFeeRate   Decimal  @default(0) @db.Decimal(8, 2)
+  invoicePrefix         String   @default("INV")
+  receiptPrefix         String   @default("RCPT")
+  purchasePrefix        String   @default("PUR")
+  weighmentPrefix       String   @default("WGM")
+  enableInventory       Boolean  @default(true)
+  lowStockThreshold     Decimal  @default(10) @db.Decimal(14, 3)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  users             User[]
+  settings          BusinessSetting?
+  farmers           Farmer[]
+  farmerDocuments   FarmerDocument[]
+  productCategories ProductCategory[]
+  products          Product[]
+  customers         Customer[]
+  purchases         Purchase[]
+  weighmentRecords  WeighmentRecord[]
+  sales             Sale[]
+  payments          Payment[]
+  farmerLedgers     FarmerLedger[]
+  customerLedgers   CustomerLedger[]
+  inventory         Inventory[]
+  inventoryMovements InventoryMovement[]
+  commissionRules   CommissionRule[]
+  expenses          Expense[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  counters          Counter[]
+}
+
+model BusinessSetting {
+  id                       String   @id @default(cuid())
+  businessId               String   @unique
+  notificationPreferences  Json     @default("{}")
+  printSettings            Json     @default("{}")
+  footerNote               String?
+  termsAndConditions       String?
+  lowStockAlerts           Boolean  @default(true)
+  paymentReminderDays      Int      @default(7)
+  updatedAt                DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        RoleName @unique
+  label       String
+  description String?
+  createdAt   DateTime @default(now())
+
+  users           User[]
+  rolePermissions RolePermission[]
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  module      String
+  action      String
+  description String?
+  createdAt   DateTime @default(now())
+
+  rolePermissions RolePermission[]
+  userPermissions UserPermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id               String    @id @default(cuid())
+  businessId       String?
+  email            String    @unique
+  passwordHash     String
+  name             String
+  phone            String?
+  roleId           String
+  status           Status    @default(ACTIVE)
+  avatarUrl        String?
+  lastLoginAt      DateTime?
+  resetToken       String?
+  resetTokenExpiry DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  role     Role      @relation(fields: [roleId], references: [id])
+
+  permissions       UserPermission[]
+  purchasesCreated  Purchase[]         @relation("PurchaseCreatedBy")
+  purchasesUpdated  Purchase[]         @relation("PurchaseUpdatedBy")
+  salesCreated      Sale[]             @relation("SaleCreatedBy")
+  salesUpdated      Sale[]             @relation("SaleUpdatedBy")
+  payments          Payment[]
+  weighments        WeighmentRecord[]
+  farmerLedgers     FarmerLedger[]
+  customerLedgers   CustomerLedger[]
+  inventoryMovements InventoryMovement[]
+  expenses          Expense[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+
+  @@index([businessId])
+  @@index([roleId])
+}
+
+model UserPermission {
+  userId       String
+  permissionId String
+  granted      Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permissionId])
+}
+
+model Farmer {
+  id                 String   @id @default(cuid())
+  businessId         String
+  farmerCode         String
+  name               String
+  fatherName         String?
+  mobile             String
+  altMobile          String?
+  village            String
+  postOffice         String?
+  tehsil             String?
+  district           String?
+  state              String?
+  pinCode            String?
+  fullAddress        String?
+  aadhaarEncrypted   String?
+  aadhaarMasked      String?
+  bankAccountName    String?
+  bankAccountEncrypted String?
+  bankAccountMasked  String?
+  ifscCode           String?
+  bankName           String?
+  photoUrl           String?
+  notes              String?
+  registrationDate   DateTime @default(now())
+  openingBalance     Decimal  @default(0) @db.Decimal(16, 2)
+  status             Status   @default(ACTIVE)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  purchases Purchase[]
+  payments  Payment[]
+  ledgers   FarmerLedger[]
+  documents FarmerDocument[]
+  weighments WeighmentRecord[]
+
+  @@unique([businessId, farmerCode])
+  @@index([businessId, name])
+  @@index([businessId, mobile])
+}
+
+model FarmerDocument {
+  id         String   @id @default(cuid())
+  businessId String
+  farmerId   String
+  name       String
+  type       String
+  fileUrl    String
+  createdAt  DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  farmer   Farmer   @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+
+  @@index([farmerId])
+}
+
+model ProductCategory {
+  id          String   @id @default(cuid())
+  businessId  String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([businessId, name])
+}
+
+model Product {
+  id                     String         @id @default(cuid())
+  businessId             String
+  categoryId             String?
+  productCode            String
+  name                   String
+  localName              String?
+  imageUrl               String?
+  unit                   WeightUnit     @default(QTL)
+  defaultCommissionType  CalculationType @default(PERCENTAGE)
+  defaultCommissionValue Decimal        @default(0) @db.Decimal(12, 2)
+  defaultMandiFee        Decimal        @default(0) @db.Decimal(12, 2)
+  defaultMarketCharges   Decimal        @default(0) @db.Decimal(12, 2)
+  defaultLabourCharges   Decimal        @default(0) @db.Decimal(12, 2)
+  minSellingRate         Decimal?       @db.Decimal(14, 2)
+  lowStockThreshold      Decimal?       @db.Decimal(14, 3)
+  description            String?
+  status                 Status         @default(ACTIVE)
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  purchaseItems    PurchaseItem[]
+  saleItems        SaleItem[]
+  inventory        Inventory?
+  inventoryMovements InventoryMovement[]
+  weighments       WeighmentRecord[]
+  commissionRules  CommissionRule[]
+
+  @@unique([businessId, productCode])
+  @@index([businessId, name])
+}
+
+model Customer {
+  id             String   @id @default(cuid())
+  businessId     String
+  customerCode   String
+  businessName   String
+  contactPerson  String?
+  mobile         String
+  altMobile      String?
+  address        String?
+  villageCity    String?
+  district       String?
+  gstNumber      String?
+  panNumber      String?
+  openingBalance Decimal  @default(0) @db.Decimal(16, 2)
+  notes          String?
+  status         Status   @default(ACTIVE)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  sales    Sale[]
+  payments Payment[]
+  ledgers  CustomerLedger[]
+
+  @@unique([businessId, customerCode])
+  @@index([businessId, businessName])
+}
+
+model Purchase {
+  id               String            @id @default(cuid())
+  businessId       String
+  purchaseNo       String
+  farmerId         String
+  transactionDate  DateTime
+  transactionTime  String?
+  vehicleNumber    String?
+  gatePassNumber   String?
+  lotNumber        String?
+  status           TransactionStatus @default(CONFIRMED)
+  grossAmount      Decimal           @default(0) @db.Decimal(16, 2)
+  totalDeductions  Decimal           @default(0) @db.Decimal(16, 2)
+  netAmount        Decimal           @default(0) @db.Decimal(16, 2)
+  paidAmount       Decimal           @default(0) @db.Decimal(16, 2)
+  remainingAmount  Decimal           @default(0) @db.Decimal(16, 2)
+  paymentStatus    PaymentStatus     @default(PENDING)
+  totalQuantity    Decimal           @default(0) @db.Decimal(14, 3)
+  totalBags        Int               @default(0)
+  notes            String?
+  createdById      String
+  updatedById      String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  confirmedAt      DateTime?
+  cancelledAt      DateTime?
+  cancelReason     String?
+
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  farmer      Farmer   @relation(fields: [farmerId], references: [id])
+  createdBy   User     @relation("PurchaseCreatedBy", fields: [createdById], references: [id])
+  updatedBy   User?    @relation("PurchaseUpdatedBy", fields: [updatedById], references: [id])
+
+  items       PurchaseItem[]
+  deductions  PurchaseDeduction[]
+  allocations PaymentAllocation[]
+  weighments  WeighmentRecord[]
+
+  @@unique([businessId, purchaseNo])
+  @@index([businessId, transactionDate])
+  @@index([businessId, farmerId])
+  @@index([businessId, status])
+}
+
+model PurchaseItem {
+  id               String   @id @default(cuid())
+  purchaseId       String
+  productId        String
+  variety          String?
+  grade            String?
+  quantityQuintal  Decimal  @db.Decimal(14, 3)
+  ratePerQuintal   Decimal  @db.Decimal(14, 2)
+  grossAmount      Decimal  @db.Decimal(16, 2)
+  bagCount         Int      @default(0)
+  netWeightKg      Decimal? @db.Decimal(14, 3)
+  createdAt        DateTime @default(now())
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id])
+
+  @@index([purchaseId])
+  @@index([productId])
+}
+
+model PurchaseDeduction {
+  id              String          @id @default(cuid())
+  purchaseId      String
+  type            DeductionType
+  label           String
+  calculationType CalculationType @default(FIXED)
+  value           Decimal         @default(0) @db.Decimal(12, 2)
+  amount          Decimal         @db.Decimal(14, 2)
+  createdAt       DateTime        @default(now())
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseId])
+}
+
+model WeighmentRecord {
+  id             String   @id @default(cuid())
+  businessId     String
+  slipNumber     String
+  farmerId       String
+  productId      String?
+  purchaseId     String?
+  vehicleNumber  String?
+  grossWeightKg  Decimal  @db.Decimal(14, 3)
+  tareWeightKg   Decimal  @db.Decimal(14, 3)
+  netWeightKg    Decimal  @db.Decimal(14, 3)
+  bagCount       Int      @default(0)
+  weighmentDate  DateTime @default(now())
+  operatorId     String
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  farmer   Farmer    @relation(fields: [farmerId], references: [id])
+  product  Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  purchase Purchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  operator User      @relation(fields: [operatorId], references: [id])
+
+  @@unique([businessId, slipNumber])
+  @@index([businessId, weighmentDate])
+}
+
+model Sale {
+  id               String            @id @default(cuid())
+  businessId       String
+  invoiceNo        String
+  customerId       String
+  saleDate         DateTime
+  status           TransactionStatus @default(CONFIRMED)
+  grossAmount      Decimal           @default(0) @db.Decimal(16, 2)
+  commission       Decimal           @default(0) @db.Decimal(16, 2)
+  labourCharges    Decimal           @default(0) @db.Decimal(16, 2)
+  transportationCharges Decimal      @default(0) @db.Decimal(16, 2)
+  otherExpenses    Decimal           @default(0) @db.Decimal(16, 2)
+  totalCharges     Decimal           @default(0) @db.Decimal(16, 2)
+  netAmount        Decimal           @default(0) @db.Decimal(16, 2)
+  receivedAmount   Decimal           @default(0) @db.Decimal(16, 2)
+  remainingAmount  Decimal           @default(0) @db.Decimal(16, 2)
+  paymentStatus    PaymentStatus     @default(PENDING)
+  totalQuantity    Decimal           @default(0) @db.Decimal(14, 3)
+  notes            String?
+  createdById      String
+  updatedById      String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  confirmedAt      DateTime?
+  cancelledAt      DateTime?
+  cancelReason     String?
+
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer    Customer @relation(fields: [customerId], references: [id])
+  createdBy   User     @relation("SaleCreatedBy", fields: [createdById], references: [id])
+  updatedBy   User?    @relation("SaleUpdatedBy", fields: [updatedById], references: [id])
+
+  items       SaleItem[]
+  allocations PaymentAllocation[]
+
+  @@unique([businessId, invoiceNo])
+  @@index([businessId, saleDate])
+  @@index([businessId, customerId])
+  @@index([businessId, status])
+}
+
+model SaleItem {
+  id               String   @id @default(cuid())
+  saleId           String
+  productId        String
+  grade            String?
+  quantityQuintal  Decimal  @db.Decimal(14, 3)
+  ratePerQuintal   Decimal  @db.Decimal(14, 2)
+  grossAmount      Decimal  @db.Decimal(16, 2)
+  costRate         Decimal  @default(0) @db.Decimal(14, 4)
+  costAmount       Decimal  @default(0) @db.Decimal(16, 2)
+  createdAt        DateTime @default(now())
+
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+model Payment {
+  id              String           @id @default(cuid())
+  businessId      String
+  paymentNo       String
+  direction       PaymentDirection
+  farmerId        String?
+  customerId      String?
+  amount          Decimal          @db.Decimal(16, 2)
+  paymentMode     PaymentMode
+  paymentDate     DateTime
+  referenceNumber String?
+  notes           String?
+  status          TransactionStatus @default(CONFIRMED)
+  isAdvance       Boolean          @default(false)
+  createdById     String
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  cancelledAt     DateTime?
+  cancelReason    String?
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  farmer    Farmer?  @relation(fields: [farmerId], references: [id])
+  customer  Customer? @relation(fields: [customerId], references: [id])
+  createdBy User     @relation(fields: [createdById], references: [id])
+  allocations PaymentAllocation[]
+
+  @@unique([businessId, paymentNo])
+  @@index([businessId, paymentDate])
+  @@index([businessId, direction])
+}
+
+model PaymentAllocation {
+  id         String   @id @default(cuid())
+  paymentId  String
+  purchaseId String?
+  saleId     String?
+  amount     Decimal  @db.Decimal(16, 2)
+  createdAt  DateTime @default(now())
+
+  payment  Payment   @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  purchase Purchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  sale     Sale?     @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  @@index([paymentId])
+  @@index([purchaseId])
+  @@index([saleId])
+}
+
+model FarmerLedger {
+  id              String          @id @default(cuid())
+  businessId      String
+  farmerId        String
+  transactionDate DateTime
+  type            LedgerEntryType
+  referenceType   String?
+  referenceId     String?
+  description     String
+  debit           Decimal         @default(0) @db.Decimal(16, 2)
+  credit          Decimal         @default(0) @db.Decimal(16, 2)
+  runningBalance  Decimal         @default(0) @db.Decimal(16, 2)
+  createdAt       DateTime        @default(now())
+  createdById     String?
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  farmer    Farmer   @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation(fields: [createdById], references: [id])
+
+  @@index([businessId, farmerId, transactionDate])
+}
+
+model CustomerLedger {
+  id              String          @id @default(cuid())
+  businessId      String
+  customerId      String
+  transactionDate DateTime
+  type            LedgerEntryType
+  referenceType   String?
+  referenceId     String?
+  description     String
+  debit           Decimal         @default(0) @db.Decimal(16, 2)
+  credit          Decimal         @default(0) @db.Decimal(16, 2)
+  runningBalance  Decimal         @default(0) @db.Decimal(16, 2)
+  createdAt       DateTime        @default(now())
+  createdById     String?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdBy User?  @relation(fields: [createdById], references: [id])
+
+  @@index([businessId, customerId, transactionDate])
+}
+
+model Inventory {
+  id                String   @id @default(cuid())
+  businessId        String
+  productId         String   @unique
+  openingStock      Decimal  @default(0) @db.Decimal(14, 3)
+  purchasedQty      Decimal  @default(0) @db.Decimal(14, 3)
+  soldQty           Decimal  @default(0) @db.Decimal(14, 3)
+  returnedQty       Decimal  @default(0) @db.Decimal(14, 3)
+  adjustmentQty     Decimal  @default(0) @db.Decimal(14, 3)
+  availableStock    Decimal  @default(0) @db.Decimal(14, 3)
+  avgCostRate       Decimal  @default(0) @db.Decimal(14, 4)
+  stockValue        Decimal  @default(0) @db.Decimal(16, 2)
+  lowStockThreshold Decimal? @db.Decimal(14, 3)
+  updatedAt         DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, productId])
+}
+
+model InventoryMovement {
+  id              String                @id @default(cuid())
+  businessId      String
+  productId       String
+  type            InventoryMovementType
+  quantityQuintal Decimal               @db.Decimal(14, 3)
+  ratePerQuintal  Decimal?              @db.Decimal(14, 2)
+  value           Decimal?              @db.Decimal(16, 2)
+  referenceType   String?
+  referenceId     String?
+  notes           String?
+  createdById     String?
+  createdAt       DateTime              @default(now())
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation(fields: [createdById], references: [id])
+
+  @@index([businessId, productId, createdAt])
+}
+
+model CommissionRule {
+  id              String          @id @default(cuid())
+  businessId      String
+  productId       String?
+  transactionType TransactionType
+  chargeType      DeductionType
+  calculationType CalculationType
+  value           Decimal         @db.Decimal(12, 2)
+  label           String?
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product  Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, transactionType])
+}
+
+model Expense {
+  id              String      @id @default(cuid())
+  businessId      String
+  category        String
+  description     String?
+  amount          Decimal     @db.Decimal(16, 2)
+  expenseDate     DateTime
+  paymentMode     PaymentMode @default(CASH)
+  referenceNumber String?
+  createdById     String
+  createdAt       DateTime    @default(now())
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  createdBy User     @relation(fields: [createdById], references: [id])
+
+  @@index([businessId, expenseDate])
+}
+
+model Notification {
+  id         String           @id @default(cuid())
+  businessId String
+  userId     String?
+  title      String
+  message    String
+  type       NotificationType
+  isRead     Boolean          @default(false)
+  link       String?
+  createdAt  DateTime         @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+  @@index([userId, isRead])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  businessId  String
+  userId      String?
+  action      String
+  entity      String
+  entityId    String?
+  description String
+  oldValues   Json?
+  newValues   Json?
+  createdAt   DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([businessId, entity, entityId])
+}
+
+model Counter {
+  id         String @id @default(cuid())
+  businessId String
+  key        String
+  value      Int    @default(0)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, key])
+}

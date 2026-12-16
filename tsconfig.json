@@ -1,0 +1,29 @@
+{
+  // If red "Property 'sale'/'product'/'$transaction' does not exist on type 'PrismaService'" squiggles appear:
+  // they are stale TS-server caches of the generated Prisma client. Verify with `npx tsc --noEmit` (passes = code is fine),
+  // then run "TypeScript: Restart TS Server" once. Do NOT add casts to work around it.
+  "compilerOptions": {
+    "module": "commonjs",
+    "declaration": false,
+    "removeComments": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "target": "ES2022",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false,
+    "resolveJsonModule": true
+  },
+  "include": ["src/**/*", "prisma/seed.ts"],
+  "exclude": ["node_modules", "dist"]
+}
